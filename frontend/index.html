@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Oda Doluluk</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">ODA DOLULUK</div>
+    <nav>
+      <button class="nav-button active" data-view="dashboard">Genel Bakış</button>
+      <button class="nav-button" data-view="statistics">İstatistikler</button>
+      <button class="nav-button" data-view="settings">Çizgi Ayarı</button>
+      <button class="nav-button" data-view="video-test">Video Testi</button>
+    </nav>
+    <span id="connection" class="status">Bağlanıyor</span>
+  </header>
+
+  <main>
+    <section id="dashboard" class="view active-view">
+      <div class="page-heading"><div><p class="eyebrow">CANLI DURUM</p><h1>Oda kontrol paneli</h1></div><span id="updated">—</span></div>
+      <div class="dashboard-metrics"><div class="occupancy-card panel"><p class="eyebrow">ODADAKİ KİŞİ</p><strong id="occupancy">—</strong><span>anlık doluluk</span><div class="dashboard-actions"><button id="reset-count" class="secondary">Doluluğu sıfırla</button><button id="reset-logs" class="secondary">Logları temizle</button></div><p id="dashboard-message" class="form-message"></p></div><div class="panel summary-panel"><div><span>Toplam giriş</span><strong id="entries">—</strong></div><div><span>Toplam çıkış</span><strong id="exits">—</strong></div><div><span>Son hareket</span><strong id="last-event">—</strong></div></div></div>
+      <div class="dashboard-content"><div class="dashboard-video"><div class="camera-label"><h2>AI kamera görüntüsü</h2><span id="dashboard-ai-status">AI karesi bekleniyor</span></div><div class="video-panel"><img id="dashboard-ai-image" alt="AI işlenmiş kamera görüntüsü"><div id="dashboard-no-ai">AI karesi bekleniyor</div></div></div><div class="panel log-panel"><div class="panel-heading"><h2>Giriş / çıkış logları</h2><span>Son hareketler</span></div><div class="log-table-wrap"><table><thead><tr><th>Zaman</th><th>Yön</th><th>Takip</th><th>Doluluk</th></tr></thead><tbody id="event-log"><tr><td colspan="4" class="empty-cell">Henüz hareket kaydı yok</td></tr></tbody></table></div></div></div>
+    </section>
+
+    <section id="statistics" class="view">
+      <div class="page-heading"><div><p class="eyebrow">GEÇMİŞ VERİ</p><h1>İstatistikler</h1></div></div>
+      <div class="panel"><div class="panel-heading"><h2 id="chart-title">Son 24 saat</h2><div class="period-switch"><button class="period active" data-period="hourly">Saatlik</button><button class="period" data-period="daily">Günlük</button></div></div><div id="hourly-chart" class="bar-chart"></div><p id="stats-message" class="form-message"></p></div>
+    </section>
+
+    <section id="settings" class="view">
+      <div class="page-heading"><div><p class="eyebrow">KAMERA AYARI</p><h1>Geçiş çizgisi</h1></div></div>
+      <div class="settings-grid">
+        <div class="draw-panel"><div class="draw-area"><img id="draw-image" alt="Çizgi ayarı görüntüsü"><canvas id="line-canvas"></canvas><div id="draw-empty">Canlı görüntü bekleniyor</div></div><p class="muted">Görüntü üzerinde iki noktaya tıklayarak çizgiyi belirleyin.</p></div>
+        <div class="panel form-panel">
+          <label>Oda hangi tarafta?</label>
+          <select id="inside-side"><option value="1">+ Ok yönündeki taraf</option><option value="-1">− Ok yönünün karşı tarafı</option></select>
+          <button id="save-line" class="primary">Çizgiyi kaydet</button>
+          <p id="settings-message" class="form-message"></p>
+          <hr>
+          <p class="muted">Çizgi yönü ilk tıklanan noktadan ikinci noktaya doğrudur. Oda tarafını test ederek seçin.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="video-test" class="view">
+      <div class="page-heading"><div><p class="eyebrow">MODEL TESTİ</p><h1>Video testi</h1></div></div>
+      <div class="panel test-upload-panel">
+        <div class="test-upload-fields">
+          <label for="test-video">Test videosu</label>
+          <input id="test-video" type="file" accept="video/mp4,video/quicktime,video/x-msvideo,video/x-matroska">
+          <label for="test-initial-occupancy">Videonun başlangıç doluluğu</label>
+          <input id="test-initial-occupancy" type="number" min="0" value="0">
+          <label for="test-fps">İşleme FPS</label>
+          <input id="test-fps" type="number" min="0.5" max="30" step="0.5" value="5">
+        </div>
+        <div class="test-upload-actions">
+          <button id="upload-video-test" class="primary">Videoyu yükle</button>
+          <p id="video-test-message" class="form-message"></p>
+        </div>
+      </div>
+      <div class="test-main-layout">
+        <div>
+          <div class="camera-label"><h2>Video / AI görüntüsü</h2><span id="test-live-status">Video bekleniyor</span></div>
+          <div class="test-display-panel test-main-draw-area">
+            <img id="test-live-image" alt="Test sırasında AI görüntüsü" hidden>
+            <canvas id="test-line-canvas"></canvas>
+            <div id="test-draw-empty">Test başlatılınca AI görüntüsü burada görünecek</div>
+          </div>
+        </div>
+        <div class="panel log-panel"><div class="panel-heading"><h2>Test giriş / çıkış logları</h2><span id="video-test-progress">Bekliyor</span></div><div class="log-table-wrap"><table><thead><tr><th>Kare</th><th>Yön</th><th>Takip</th><th>Doluluk</th></tr></thead><tbody id="test-event-log"><tr><td colspan="4" class="empty-cell">Henüz hareket yok</td></tr></tbody></table></div></div>
+      </div>
+      <div class="panel test-controls">
+        <div class="test-metrics"><article><span>Giriş</span><strong id="test-entries">—</strong></article><article><span>Çıkış</span><strong id="test-exits">—</strong></article><article><span>Son doluluk</span><strong id="test-occupancy">—</strong></article></div>
+        <div class="test-line-controls"><label for="test-inside-side">Oda hangi tarafta?</label><select id="test-inside-side"><option value="1">+ taraf</option><option value="-1">− taraf</option></select><button id="clear-test-line" class="secondary">Çizgiyi sıfırla</button><button id="save-test-line" class="secondary" disabled>Çizgiyi kaydet</button><button id="start-video-test" class="primary" disabled>Çizgiyle testi başlat</button><span id="test-details" class="muted"></span></div>
+      </div>
+      <a id="test-output-download" class="test-download" download hidden>İşlenmiş videoyu indir</a>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

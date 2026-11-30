@@ -1,0 +1,7 @@
+#pragma once
+
+#define WIFI_SSID "YOUR_WIFI_SSID"
+#define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
+
+#define BACKEND_BASE_URL "http://YOUR_COMPUTER_LAN_IP:8080"
+#define CAMERA_ID "cam-01"
