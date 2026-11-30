@@ -32,6 +32,7 @@ class OccupancyDatabase:
                 """
                 CREATE TABLE IF NOT EXISTS occupancy_events (
                     id BIGSERIAL PRIMARY KEY,
+                    area_id TEXT NOT NULL DEFAULT 'main',
                     camera_id TEXT NOT NULL,
                     occurred_at TIMESTAMPTZ NOT NULL,
                     direction TEXT NOT NULL CHECK (direction IN ('entry', 'exit')),
@@ -40,14 +41,23 @@ class OccupancyDatabase:
                 );
                 CREATE INDEX IF NOT EXISTS occupancy_events_time_idx
                     ON occupancy_events (occurred_at);
+                ALTER TABLE occupancy_events
+                    ADD COLUMN IF NOT EXISTS area_id TEXT NOT NULL DEFAULT 'main';
+                CREATE INDEX IF NOT EXISTS occupancy_events_area_time_idx
+                    ON occupancy_events (area_id, occurred_at);
                 CREATE TABLE IF NOT EXISTS occupancy_samples (
                     id BIGSERIAL PRIMARY KEY,
+                    area_id TEXT NOT NULL DEFAULT 'main',
                     camera_id TEXT NOT NULL,
                     observed_at TIMESTAMPTZ NOT NULL,
                     occupancy INTEGER NOT NULL CHECK (occupancy >= 0)
                 );
                 CREATE INDEX IF NOT EXISTS occupancy_samples_time_idx
                     ON occupancy_samples (observed_at);
+                ALTER TABLE occupancy_samples
+                    ADD COLUMN IF NOT EXISTS area_id TEXT NOT NULL DEFAULT 'main';
+                CREATE INDEX IF NOT EXISTS occupancy_samples_area_time_idx
+                    ON occupancy_samples (area_id, observed_at);
                 """
             )
             self.enabled = True
@@ -93,31 +103,31 @@ class OccupancyDatabase:
                         await connection.execute(
                             """
                             INSERT INTO occupancy_events
-                                (camera_id, occurred_at, direction, track_id, occupancy)
-                            VALUES ($1, $2, $3, $4, $5)
+                                (area_id, camera_id, occurred_at, direction, track_id, occupancy)
+                            VALUES ($1, $2, $3, $4, $5, $6)
                             """,
-                            record["camera_id"], observed_at, event["direction"],
-                            event["track_id"], event["occupancy"],
+                            record["area_id"], record["camera_id"], observed_at,
+                            event["direction"], event["track_id"], event["occupancy"],
                         )
                     if record["sample"]:
                         await connection.execute(
                             """
-                            INSERT INTO occupancy_samples (camera_id, observed_at, occupancy)
-                            VALUES ($1, $2, $3)
+                            INSERT INTO occupancy_samples (area_id, camera_id, observed_at, occupancy)
+                            VALUES ($1, $2, $3, $4)
                             """,
-                            record["camera_id"], observed_at, record["occupancy"],
+                            record["area_id"], record["camera_id"], observed_at, record["occupancy"],
                         )
 
-    async def latest_occupancy(self, camera_id: str) -> int | None:
+    async def latest_occupancy(self, area_id: str) -> int | None:
         if not self.pool:
             return None
         value = await self.pool.fetchval(
-            "SELECT occupancy FROM occupancy_samples WHERE camera_id=$1 ORDER BY observed_at DESC LIMIT 1",
-            camera_id,
+            "SELECT occupancy FROM occupancy_samples WHERE area_id=$1 ORDER BY observed_at DESC LIMIT 1",
+            area_id,
         )
         return int(value) if value is not None else None
 
-    async def stats(self, period: str, camera_id: str) -> dict[str, Any]:
+    async def stats(self, period: str, area_id: str) -> dict[str, Any]:
         if not self.pool:
             return {"available": False, "period": period, "data": [], "message": self.error}
         if period == "daily":
@@ -129,15 +139,14 @@ class OccupancyDatabase:
                         CURRENT_DATE,
                         INTERVAL '1 day'
                     )::date AS bucket
-                )
                 ), sample_agg AS (
                     SELECT observed_at::date AS bucket, AVG(occupancy) AS average, MAX(occupancy) AS maximum
-                    FROM occupancy_samples WHERE camera_id=$1 GROUP BY observed_at::date
+                    FROM occupancy_samples WHERE area_id=$1 GROUP BY observed_at::date
                 ), event_agg AS (
                     SELECT occurred_at::date AS bucket,
                            COUNT(*) FILTER (WHERE direction='entry') AS entries,
                            COUNT(*) FILTER (WHERE direction='exit') AS exits
-                    FROM occupancy_events WHERE camera_id=$1 GROUP BY occurred_at::date
+                    FROM occupancy_events WHERE area_id=$1 GROUP BY occurred_at::date
                 )
                 SELECT days.bucket::text AS bucket,
                        COALESCE(ROUND(sample_agg.average::numeric, 2), 0) AS average,
@@ -149,7 +158,7 @@ class OccupancyDatabase:
                 LEFT JOIN event_agg ON event_agg.bucket=days.bucket
                 ORDER BY days.bucket
                 """,
-                camera_id,
+                area_id,
             )
         else:
             rows = await self.pool.fetch(
@@ -159,15 +168,14 @@ class OccupancyDatabase:
                         date_trunc('hour', NOW()) - INTERVAL '23 hours',
                         date_trunc('hour', NOW()), INTERVAL '1 hour'
                     ) AS bucket
-                )
                 ), sample_agg AS (
                     SELECT date_trunc('hour', observed_at) AS bucket, AVG(occupancy) AS average, MAX(occupancy) AS maximum
-                    FROM occupancy_samples WHERE camera_id=$1 GROUP BY date_trunc('hour', observed_at)
+                    FROM occupancy_samples WHERE area_id=$1 GROUP BY date_trunc('hour', observed_at)
                 ), event_agg AS (
                     SELECT date_trunc('hour', occurred_at) AS bucket,
                            COUNT(*) FILTER (WHERE direction='entry') AS entries,
                            COUNT(*) FILTER (WHERE direction='exit') AS exits
-                    FROM occupancy_events WHERE camera_id=$1 GROUP BY date_trunc('hour', occurred_at)
+                    FROM occupancy_events WHERE area_id=$1 GROUP BY date_trunc('hour', occurred_at)
                 )
                 SELECT to_char(hours.bucket, 'YYYY-MM-DD HH24:00') AS bucket,
                        COALESCE(ROUND(sample_agg.average::numeric, 2), 0) AS average,
@@ -179,7 +187,7 @@ class OccupancyDatabase:
                 LEFT JOIN event_agg ON event_agg.bucket=hours.bucket
                 ORDER BY hours.bucket
                 """,
-                camera_id,
+                area_id,
             )
         data = []
         for row in rows:
@@ -192,22 +200,23 @@ class OccupancyDatabase:
             })
         return {"available": True, "period": period, "data": data}
 
-    async def recent_events(self, camera_id: str, limit: int) -> list[dict[str, Any]]:
+    async def recent_events(self, area_id: str, limit: int) -> list[dict[str, Any]]:
         if not self.pool:
             return []
         rows = await self.pool.fetch(
             """
-            SELECT camera_id, occurred_at, direction, track_id, occupancy
+            SELECT area_id, camera_id, occurred_at, direction, track_id, occupancy
             FROM occupancy_events
-            WHERE camera_id=$1
+            WHERE area_id=$1
             ORDER BY occurred_at DESC
             LIMIT $2
             """,
-            camera_id, limit,
+            area_id, limit,
         )
         return [
             {
                 "camera_id": row["camera_id"],
+                "area_id": row["area_id"],
                 "occurred_at": row["occurred_at"].isoformat(),
                 "direction": row["direction"],
                 "track_id": row["track_id"],

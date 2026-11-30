@@ -22,7 +22,7 @@ models/              YOLO model dosyası
 scripts/             Video indirme ve gönderme yardımcıları
 server/app.py        Sunucuyu başlatma ve uygulama kurulumu
 server/web.py        HTTP ve WebSocket uçları
-server/frame_store.py Kare saklama ve arka plan AI işleme
+server/camera_manager.py Kamera başına takip ve ortak doluluk yönetimi
 server/ai/           Kişi algılama ve çizgi geçiş sayacı
 server/database.py   İsteğe bağlı PostgreSQL kalıcılığı
 server/video_test.py Video testi iş akışı

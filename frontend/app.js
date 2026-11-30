@@ -1,4 +1,4 @@
-const state = { line: null, liveImage: null, liveSocket: null, testSocket: null, drawPoints: [], testVideoId: null, testLine: null, testDrawPoints: [], testRunning: false };
+const state = { line: null, cameraId: 'cam-01', liveImage: null, liveSocket: null, testSocket: null, drawPoints: [], testVideoId: null, testLine: null, testDrawPoints: [], testRunning: false };
 const $ = (id) => document.getElementById(id);
 
 document.querySelectorAll('.nav-button').forEach((button) => button.addEventListener('click', () => {
@@ -17,9 +17,10 @@ function showFrame(image, target) {
 
 async function refreshAiFrame() {
   try {
-    const response = await fetch('/api/frames/latest');
+    const response = await fetch(`/api/frames/latest?camera_id=${encodeURIComponent(state.cameraId)}`);
     if (!response.ok) return;
     const result = await response.json();
+    if (result.camera_id !== state.cameraId) return;
     const annotatedUrl = `${result.annotated}?v=${result.id}`;
     const noAi = $('no-ai');
     const annotatedImage = $('annotated-image');
@@ -42,18 +43,20 @@ async function refreshEvents() {
     const events = await response.json();
     const table = $('event-log'); table.replaceChildren();
     if (!events.length) { const row = document.createElement('tr'); row.innerHTML = '<td colspan="4" class="empty-cell">Henüz hareket kaydı yok</td>'; table.append(row); return; }
-    events.forEach((event) => { const row = document.createElement('tr'); const time = new Date(event.occurred_at).toLocaleTimeString('tr-TR', {hour:'2-digit', minute:'2-digit', second:'2-digit'}); const direction = event.direction === 'entry' ? 'Giriş' : 'Çıkış'; row.innerHTML = `<td>${time}</td><td class="direction-${event.direction}">${direction}</td><td>#${event.track_id}</td><td>${event.occupancy}</td>`; table.append(row); });
+    events.forEach((event) => { const row = document.createElement('tr'); const time = new Date(event.occurred_at).toLocaleTimeString('tr-TR', {hour:'2-digit', minute:'2-digit', second:'2-digit'}); const direction = event.direction === 'entry' ? 'Giriş' : 'Çıkış'; row.innerHTML = `<td>${time}</td><td class="direction-${event.direction}">${direction}</td><td>${event.camera_id} · #${event.track_id}</td><td>${event.occupancy}</td>`; table.append(row); });
   } catch (_) {}
 }
 
 function connectStream() {
   const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
-  state.liveSocket = new WebSocket(`${protocol}://${location.host}/ws/stream`);
-  state.liveSocket.binaryType = 'blob';
-  state.liveSocket.onopen = () => { $('connection').textContent = 'Bağlı'; $('connection').style.color = '#222'; };
-  state.liveSocket.onclose = () => { $('connection').textContent = 'Bağlantı yok'; $('connection').style.color = '#999'; setTimeout(connectStream, 2000); };
-  state.liveSocket.onerror = () => state.liveSocket.close();
-  state.liveSocket.onmessage = (event) => {
+  const socket = new WebSocket(`${protocol}://${location.host}/ws/stream?camera_id=${encodeURIComponent(state.cameraId)}`);
+  state.liveSocket = socket;
+  socket.binaryType = 'blob';
+  socket.onopen = () => { if (state.liveSocket !== socket) return; $('connection').textContent = 'Bağlı'; $('connection').style.color = '#222'; };
+  socket.onclose = () => { if (state.liveSocket !== socket) return; $('connection').textContent = 'Bağlantı yok'; $('connection').style.color = '#999'; setTimeout(() => { if (state.liveSocket === socket) connectStream(); }, 2000); };
+  socket.onerror = () => socket.close();
+  socket.onmessage = (event) => {
+  if (state.liveSocket !== socket) return;
   state.liveImage = event.data;
   const noVideo = $('no-video');
   const drawEmpty = $('draw-empty');
@@ -97,10 +100,32 @@ function drawLine() { const canvas = $('line-canvas'); const ctx = canvas.getCon
 document.getElementById('line-canvas').addEventListener('click', (event) => { const rect = event.currentTarget.getBoundingClientRect(); const box = imageBox(); if (!box) return; const localX = event.clientX - rect.left; const localY = event.clientY - rect.top; if (localX < box.x || localX > box.x + box.width || localY < box.y || localY > box.y + box.height) return; const point = { x: (localX - box.x) / box.width, y: (localY - box.y) / box.height }; state.drawPoints.push(point); if (state.drawPoints.length === 2) { state.line = { x1: state.drawPoints[0].x, y1: state.drawPoints[0].y, x2: point.x, y2: point.y }; state.drawPoints = []; drawLine(); } });
 window.addEventListener('resize', () => { resizeCanvas(); drawLine(); });
 
-async function loadLine() { try { const response = await fetch('/api/config/line'); state.line = await response.json(); $('inside-side').value = state.line.inside_side; resizeCanvas(); drawLine(); } catch (_) {} }
-$('save-line').addEventListener('click', async () => { if (!state.line) { $('settings-message').textContent = 'Önce görüntü üzerinde iki nokta seçin.'; return; } const payload = { ...state.line, inside_side: Number($('inside-side').value) }; const response = await fetch('/api/config/line', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) }); $('settings-message').textContent = response.ok ? 'Çizgi kaydedildi.' : 'Çizgi kaydedilemedi.'; });
+async function loadLine() { try { const response = await fetch(`/api/cameras/${encodeURIComponent(state.cameraId)}/line`); state.line = await response.json(); $('inside-side').value = state.line.inside_side; resizeCanvas(); drawLine(); } catch (_) {} }
+$('save-line').addEventListener('click', async () => { if (!state.line) { $('settings-message').textContent = 'Önce görüntü üzerinde iki nokta seçin.'; return; } const payload = { ...state.line, inside_side: Number($('inside-side').value) }; const response = await fetch(`/api/cameras/${encodeURIComponent(state.cameraId)}/line`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) }); $('settings-message').textContent = response.ok ? 'Çizgi kaydedildi.' : 'Çizgi kaydedilemedi.'; });
 $('reset-count').addEventListener('click', async () => { const response = await fetch('/api/occupancy/reset', { method:'POST' }); $('dashboard-message').textContent = response.ok ? 'Doluluk sıfırlandı.' : 'İşlem başarısız.'; refreshStatus(); });
 $('reset-logs').addEventListener('click', async () => { if (!window.confirm('Giriş/çıkış logları ve istatistik geçmişi temizlensin mi?')) return; const response = await fetch('/api/logs/reset', { method:'POST' }); $('dashboard-message').textContent = response.ok ? 'Loglar temizlendi.' : 'Loglar temizlenemedi.'; refreshStatus(); refreshEvents(); refreshStats(); });
+
+async function refreshCameras() {
+  try {
+    const response = await fetch('/api/cameras');
+    const cameras = await response.json();
+    const select = $('camera-select');
+    const current = state.cameraId;
+    select.replaceChildren(...cameras.map((camera) => { const option = document.createElement('option'); option.value = camera.camera_id; option.textContent = `${camera.camera_id}${camera.online ? '' : ' · çevrimdışı'}`; return option; }));
+    if (!cameras.some((camera) => camera.camera_id === current)) { const option = document.createElement('option'); option.value = current; option.textContent = current; select.append(option); }
+    select.value = current;
+  } catch (_) {}
+}
+$('camera-select').addEventListener('change', () => {
+  state.cameraId = $('camera-select').value;
+  state.line = null;
+  state.drawPoints = [];
+  if (state.liveSocket) state.liveSocket.close();
+  $('draw-image').removeAttribute('src');
+  $('dashboard-ai-image').removeAttribute('src');
+  $('dashboard-no-ai').style.display = 'block';
+  connectStream(); loadLine(); refreshAiFrame();
+});
 
 let videoTestTimer = null;
 function testImageBox() { const image = $('test-live-image'); const canvas = $('test-line-canvas'); if (!image.naturalWidth || !image.naturalHeight || !canvas.width || !canvas.height) return null; const scale = Math.min(canvas.width / image.naturalWidth, canvas.height / image.naturalHeight); const width = image.naturalWidth * scale; const height = image.naturalHeight * scale; return { x: (canvas.width - width) / 2, y: (canvas.height - height) / 2, width, height }; }
@@ -193,4 +218,4 @@ document.getElementById('start-video-test').addEventListener('click', async () =
 });
 
 window.addEventListener('resize', () => { resizeTestCanvas(); drawTestLine(); });
-connectStream(); loadLine(); refreshStatus(); refreshEvents(); refreshAiFrame(); refreshStats(); setInterval(refreshStatus, 1000); setInterval(refreshEvents, 2000); setInterval(refreshAiFrame, 1000); setInterval(refreshStats, 30000);
+connectStream(); loadLine(); refreshStatus(); refreshEvents(); refreshAiFrame(); refreshStats(); refreshCameras(); setInterval(refreshStatus, 1000); setInterval(refreshEvents, 2000); setInterval(refreshAiFrame, 1000); setInterval(refreshStats, 30000); setInterval(refreshCameras, 3000);

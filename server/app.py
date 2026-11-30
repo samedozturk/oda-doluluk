@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 from pathlib import Path
+
+from aiohttp import web
 
 from server.ai.occupancy_tracker import Line
 from server.config import DATA, MODELS
 from server.database import OccupancyDatabase
-from server.frame_store import FrameStore
+from server.camera_manager import CameraManager
 from server.video_test import VideoTestRunner
 from server.web import create_app
 
@@ -19,21 +20,25 @@ async def run_server(args: argparse.Namespace) -> None:
     await database.start()
     initial_occupancy = args.initial_occupancy
     if database.enabled:
-        stored_occupancy = await database.latest_occupancy(args.camera_id)
+        stored_occupancy = await database.latest_occupancy(args.area_id)
         if stored_occupancy is not None:
             initial_occupancy = stored_occupancy
 
     values = [float(value) for value in args.line.split(",")]
-    line_values = {"x1": values[0], "y1": values[1], "x2": values[2], "y2": values[3], "inside_side": args.inside_side}
-    line_path = DATA / "line_config.json"
-    if line_path.exists():
-        try:
-            line_values.update(json.loads(line_path.read_text(encoding="utf-8")))
-        except (OSError, ValueError):
-            pass
-    line = Line(line_values["x1"], line_values["y1"], line_values["x2"], line_values["y2"])
+    line = Line(*values)
     print(f"YOLO modeli yükleniyor: {args.model}", flush=True)
-    store = FrameStore(args.dir, args.model, args.confidence, line, initial_occupancy, line_values["inside_side"], database.enqueue)
+    store = CameraManager(
+        args.dir,
+        args.model,
+        args.confidence,
+        line,
+        initial_occupancy,
+        args.inside_side,
+        database.enqueue,
+        area_id=args.area_id,
+        camera_id=args.camera_id,
+        line_config_path=DATA / "line_config.json",
+    )
     video_tests = VideoTestRunner(args.model, args.confidence, DATA / "test_runs")
     app = create_app(store, database, video_tests)
     runner = web.AppRunner(app)
@@ -60,6 +65,7 @@ def main() -> None:
     parser.add_argument("--inside-side", type=int, choices=(-1, 1), default=1)
     parser.add_argument("--initial-occupancy", type=int, default=0)
     parser.add_argument("--camera-id", default="cam-01")
+    parser.add_argument("--area-id", default="main")
     args = parser.parse_args()
     if not args.model.exists():
         parser.error(f"model not found: {args.model}")
