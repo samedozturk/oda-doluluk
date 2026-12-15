@@ -1,5 +1,6 @@
 .env
 **/.venv/
+**/.venv-*/
 __pycache__/
 *.py[cod]
 .vscode/
@@ -10,3 +11,6 @@ data/test_uploads/
 data/captures_ai/
 
 firmware/esp32_cam/secrets.h
+
+/test_videos/
+/models/

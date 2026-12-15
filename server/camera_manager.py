@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import asyncio
 import json
 import sys
@@ -18,6 +18,7 @@ from ultralytics.trackers.byte_tracker import BYTETracker
 
 from server.ai.detector import PersonDetector, create_tracker
 from server.ai.occupancy_tracker import Line, LineCrossingCounter
+from server.config import write_json_atomic
 
 MAX_SAVED_FRAMES = 100
 CAMERA_ONLINE_SECONDS = 5
@@ -27,6 +28,7 @@ CAMERA_ONLINE_SECONDS = 5
 class CameraState:
     counter: LineCrossingCounter
     tracker: BYTETracker
+    registered: bool = False
     sequence: int = 0
     generation: int = 0
     latest_raw: tuple[int, bytes] | None = None
@@ -80,7 +82,9 @@ class CameraManager:
             return
         try:
             saved = json.loads(self.line_config_path.read_text(encoding="utf-8"))
-            if "cameras" in saved:
+            if not isinstance(saved, dict):
+                return
+            if isinstance(saved.get("cameras"), dict):
                 self.line_configs = saved["cameras"]
             elif all(key in saved for key in ("x1", "y1", "x2", "y2")):
                 # Read the original single-camera settings format.
@@ -110,10 +114,23 @@ class CameraManager:
 
     def ensure_camera(self, camera_id: str) -> None:
         with self.condition:
-            self._ensure_camera(camera_id)
+            self._ensure_camera(camera_id).registered = True
+
+    def forget_camera(self, camera_id: str, *, offline_only: bool = False) -> None:
+        with self.condition:
+            camera = self.cameras.get(camera_id)
+            if camera is None or not camera.registered:
+                return
+            if offline_only and self._online(camera, datetime.now(timezone.utc)):
+                raise ValueError("Harici yayın devam ediyor. Kaynağından durdurup tekrar deneyin.")
+            camera.generation += 1
+            self.pending.pop(camera_id, None)
+            del self.cameras[camera_id]
 
     def _cleanup_saved_frames(self) -> None:
-        for camera_id in self.cameras:
+        with self.condition:
+            camera_ids = tuple(self.cameras)
+        for camera_id in camera_ids:
             originals = sorted(self.directory.glob(f"*_{camera_id}.jpg"), key=lambda path: path.name)
             for original in originals[:-MAX_SAVED_FRAMES]:
                 stem = original.stem
@@ -126,6 +143,7 @@ class CameraManager:
         (self.directory / f"{frame_id}.jpg").write_bytes(image)
         with self.condition:
             camera = self._ensure_camera(camera_id)
+            camera.registered = True
             camera.sequence += 1
             camera.latest_raw = (camera.sequence, image)
             camera.last_received_at = created
@@ -262,19 +280,24 @@ class CameraManager:
         with self.condition:
             return self._snapshot()
 
+    @staticmethod
+    def _online(camera: CameraState, now: datetime) -> bool:
+        return bool(camera.last_received_at and now - camera.last_received_at <= timedelta(seconds=CAMERA_ONLINE_SECONDS))
+
     def camera_summaries(self) -> list[dict]:
         now = datetime.now(timezone.utc)
         with self.condition:
             return [
                 {
                     "camera_id": camera_id,
-                    "online": bool(camera.last_received_at and now - camera.last_received_at <= timedelta(seconds=CAMERA_ONLINE_SECONDS)),
+                    "online": self._online(camera, now),
                     "last_frame_at": camera.last_received_at.isoformat() if camera.last_received_at else None,
                     "line": self._line_config(camera.counter),
                     "total_entries": camera.counter.total_entries,
                     "total_exits": camera.counter.total_exits,
                 }
                 for camera_id, camera in self.cameras.items()
+                if camera.registered
             ]
 
     @staticmethod
@@ -303,17 +326,15 @@ class CameraManager:
 
     def configure_line(self, camera_id: str, line: Line, inside_side: int) -> None:
         with self.condition:
+            configs = {**self.line_configs, camera_id: {**asdict(line), "inside_side": inside_side}}
+            if self.line_config_path:
+                write_json_atomic(self.line_config_path, {"cameras": configs})
+            self.line_configs = configs
             camera = self._ensure_camera(camera_id)
             camera.counter.line = line
             camera.counter.inside_side = inside_side
             camera.counter.previous_sides.clear()
             camera.counter.pending_sides.clear()
-            self.line_configs[camera_id] = {**self._line_config(camera.counter)}
-            if self.line_config_path:
-                self.line_config_path.write_text(
-                    json.dumps({"cameras": self.line_configs}, ensure_ascii=False, indent=2),
-                    encoding="utf-8",
-                )
 
     def line_config(self, camera_id: str) -> dict:
         with self.condition:

@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import re
-import tempfile
 import threading
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import cv2
+
+from server.config import write_json_atomic
+
+logger = logging.getLogger(__name__)
 
 
 def validate_source(camera_id: str, kind: str, source: str | int) -> None:
@@ -56,29 +60,52 @@ class CameraSources:
         self.lock = threading.Lock()
         self.loop: asyncio.AbstractEventLoop | None = None
         self.video_dir = path.parent / "videos"
-        if path.exists():
-            self.configs = json.loads(path.read_text(encoding="utf-8"))
-            for camera_id, config in self.configs.items():
+        self.config_blocked = False
+        self._load()
+
+    def _load(self) -> None:
+        try:
+            contents = self.path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return
+        except UnicodeError:
+            self._quarantine_config()
+            return
+        except OSError:
+            self.config_blocked = True
+            logger.error("Kamera kaynakları dosyası okunamadı: %s", self.path)
+            return
+
+        try:
+            configs = json.loads(contents)
+            if not isinstance(configs, dict):
+                raise ValueError
+            for camera_id, config in configs.items():
                 validate_source(camera_id, config["kind"], config["source"])
+        except (KeyError, TypeError, ValueError):
+            self._quarantine_config()
+            return
+        self.configs = configs
+
+    def _quarantine_config(self) -> None:
+        backup = self.path.with_name(f"{self.path.name}.invalid-{time.time_ns()}")
+        try:
+            self.path.rename(backup)
+        except OSError:
+            self.config_blocked = True
+            logger.error("Bozuk kamera kaynakları dosyası korunuyor: %s", self.path)
+        else:
+            logger.warning("Bozuk kamera kaynakları dosyası yedeklendi: %s", backup)
 
     def _save(self, configs: dict[str, dict]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.path.parent, delete=False) as file:
-            temporary = Path(file.name)
-            try:
-                json.dump(configs, file, ensure_ascii=False, indent=2)
-                file.flush()
-            except BaseException:
-                temporary.unlink(missing_ok=True)
-                raise
-        try:
-            temporary.replace(self.path)
-        finally:
-            temporary.unlink(missing_ok=True)
+        if self.config_blocked:
+            raise OSError("Kamera kaynakları dosyası güvenli biçimde yazılamıyor.")
+        write_json_atomic(self.path, configs)
 
     def start(self) -> None:
         self.loop = asyncio.get_running_loop()
         for camera_id in self.configs:
+            self.store.ensure_camera(camera_id)
             self._connect(camera_id)
 
     def _connect(self, camera_id: str) -> None:
@@ -92,6 +119,11 @@ class CameraSources:
         with self.lock:
             if not stop.is_set():
                 self.statuses[camera_id] = status
+
+    def _reset_video_tracking(self, camera_id: str, stop: threading.Event) -> None:
+        with self.lock:
+            if not stop.is_set():
+                self.store.reset_tracking(camera_id)
 
     def _capture(self, camera_id: str, config: dict, stop: threading.Event) -> None:
         while not stop.is_set():
@@ -115,12 +147,12 @@ class CameraSources:
                     fps = capture.get(cv2.CAP_PROP_FPS)
                     fps = fps if math.isfinite(fps) and fps > 0 else 25.0
                     deadline = time.monotonic()
-                    self.store.reset_tracking(camera_id)
+                    self._reset_video_tracking(camera_id, stop)
                 while not stop.is_set():
                     ok, frame = capture.read()
                     if not ok:
                         if video and capture.set(cv2.CAP_PROP_POS_FRAMES, 0):
-                            self.store.reset_tracking(camera_id)
+                            self._reset_video_tracking(camera_id, stop)
                             deadline = time.monotonic()
                             next_frame = 0.0
                             continue
@@ -135,10 +167,13 @@ class CameraSources:
                     # shortcut: 5 FPS per source, tune after measuring crossing accuracy on real cameras.
                     next_frame = now + 0.2
                     ok, jpeg = cv2.imencode(".jpg", frame)
-                    if not ok or stop.is_set():
+                    if not ok:
                         continue
                     image = jpeg.tobytes()
-                    self.store.accept(camera_id, image)
+                    with self.lock:
+                        if stop.is_set():
+                            break
+                        self.store.accept(camera_id, image)
                     if self.loop:
                         self.loop.call_soon_threadsafe(self._publish, camera_id, image, stop)
                     self._status(camera_id, "connected", stop)
@@ -177,9 +212,10 @@ class CameraSources:
         self._save(configs)
         self.configs = configs
         stop, thread = self.connections.pop(camera_id)
-        stop.set()
         with self.lock:
+            stop.set()
             self.statuses.pop(camera_id, None)
+            self.store.forget_camera(camera_id)
         if config["kind"] == "video":
             return thread, self.video_dir / config["source"]
         return None

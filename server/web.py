@@ -188,6 +188,8 @@ async def add_source(request: web.Request) -> web.Response:
         request.app["sources"].add(data["camera_id"], data["kind"], data["source"])
     except (KeyError, TypeError, ValueError) as exc:
         raise web.HTTPBadRequest(text=str(exc)) from None
+    except OSError:
+        raise web.HTTPServiceUnavailable(text="Kamera kaynakları dosyasına yazılamadı.") from None
     return web.json_response({"status": "connecting"}, status=201)
 
 
@@ -228,6 +230,8 @@ async def add_video_source(request: web.Request) -> web.Response:
         added = True
     except (TypeError, ValueError, UnicodeError) as exc:
         raise web.HTTPBadRequest(text=str(exc)) from None
+    except OSError:
+        raise web.HTTPServiceUnavailable(text="Video kaynağı diske kaydedilemedi.") from None
     finally:
         if temporary:
             temporary.unlink(missing_ok=True)
@@ -237,10 +241,17 @@ async def add_video_source(request: web.Request) -> web.Response:
 
 
 async def remove_source(request: web.Request) -> web.Response:
+    camera_id = request.match_info["camera_id"]
     try:
-        removed = request.app["sources"].remove(request.match_info["camera_id"])
+        removed = request.app["sources"].remove(camera_id)
     except KeyError:
-        raise web.HTTPNotFound(text="Kaynak bulunamadı.") from None
+        try:
+            request.app["store"].forget_camera(camera_id, offline_only=True)
+        except ValueError as exc:
+            raise web.HTTPConflict(text=str(exc)) from None
+        removed = None
+    except OSError:
+        raise web.HTTPServiceUnavailable(text="Kamera kaynakları dosyasına yazılamadı.") from None
     if removed:
         thread, path = removed
         await asyncio.to_thread(thread.join, 6)
@@ -266,7 +277,10 @@ async def stats(request: web.Request) -> web.Response:
 
 
 async def events(request: web.Request) -> web.Response:
-    limit = min(max(int(request.query.get("limit", "20")), 1), 100)
+    try:
+        limit = min(max(int(request.query.get("limit", "20")), 1), 100)
+    except ValueError:
+        raise web.HTTPBadRequest(text="limit bir tam sayı olmalı.") from None
     database = request.app["database"]
     area_id = request.app["store"].area_id
     if database.enabled:
@@ -298,7 +312,10 @@ async def update_line(request: web.Request) -> web.Response:
     camera_id = request.match_info.get("camera_id", request.query.get("camera_id", "cam-01"))
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", camera_id):
         raise web.HTTPBadRequest(text="geçersiz kamera kimliği")
-    store.configure_line(camera_id, line, inside_side)
+    try:
+        store.configure_line(camera_id, line, inside_side)
+    except OSError:
+        raise web.HTTPServiceUnavailable(text="Çizgi ayarı diske kaydedilemedi.") from None
     return await line_config(request)
 
 
@@ -358,7 +375,7 @@ async def camera_websocket(request: web.Request) -> web.WebSocketResponse:
 
 
 async def browser_websocket(request: web.Request) -> web.WebSocketResponse:
-    ws = web.WebSocketResponse(max_msg_size=MAX_BYTES)
+    ws = web.WebSocketResponse(heartbeat=20, max_msg_size=MAX_BYTES)
     await ws.prepare(request)
     store = request.app["store"]
     camera_id = request.query.get("camera_id", "cam-01")
@@ -367,32 +384,37 @@ async def browser_websocket(request: web.Request) -> web.WebSocketResponse:
         return ws
     queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=1)
     store.stream_queues.setdefault(camera_id, set()).add(queue)
+
+    async def send_frames() -> None:
+        try:
+            while True:
+                await ws.send_bytes(await queue.get())
+        except ConnectionResetError:
+            await ws.close()
+
+    sender = asyncio.create_task(send_frames())
     try:
-        while not ws.closed:
-            image = await queue.get()
-            await ws.send_bytes(image)
-    except (ConnectionResetError, asyncio.CancelledError):
-        pass
+        async for _ in ws:
+            pass
     finally:
-        store.stream_queues.get(camera_id, set()).discard(queue)
+        store.stream_queues[camera_id].discard(queue)
+        sender.cancel()
+        await asyncio.gather(sender, return_exceptions=True)
     return ws
 
 
 async def saved_frame(request: web.Request) -> web.Response:
-    path = request.path
-    parts = path.strip("/").split("/")
-    if len(parts) != 4 or parts[:2] != ["api", "frames"] or parts[3] not in {"image", "annotated"}:
-        raise web.HTTPNotFound()
-    frame_id = parts[2]
-    suffix = "_annotated" if parts[3] == "annotated" else ""
-    directory = request.app["store"].directory
-    matches = list(directory.glob(f"{frame_id}*{suffix}.jpg"))
-    if not suffix:
-        matches = [p for p in matches if not p.name.endswith("_annotated.jpg")]
-    if not matches:
+    frame_id = request.match_info["frame_id"]
+    kind = request.match_info["kind"]
+    if kind not in {"image", "annotated"} or not re.fullmatch(r"[0-9]{8}_[0-9]{6}_[0-9]{6}_[A-Za-z0-9_-]{1,64}", frame_id):
         raise web.HTTPNotFound(text="frame not found")
-    return web.Response(body=matches[0].read_bytes(), content_type="image/jpeg")
-
+    suffix = "_annotated" if kind == "annotated" else ""
+    path = request.app["store"].directory / f"{frame_id}{suffix}.jpg"
+    try:
+        image = path.read_bytes()
+    except (FileNotFoundError, IsADirectoryError):
+        raise web.HTTPNotFound(text="frame not found") from None
+    return web.Response(body=image, content_type="image/jpeg")
 
 async def legacy_mjpeg(request: web.Request) -> web.StreamResponse:
     response = web.StreamResponse(headers={"Content-Type": "multipart/x-mixed-replace; boundary=frame"})

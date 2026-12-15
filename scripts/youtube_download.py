@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Download an authorized YouTube video for local computer-vision testing."""
 
 from __future__ import annotations

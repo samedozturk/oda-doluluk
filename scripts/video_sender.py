@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Send a recorded video to the AI server as if it were an ESP camera."""
 
 from __future__ import annotations
