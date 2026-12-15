@@ -1,9 +1,10 @@
-"""Connect local USB and network cameras to the shared camera manager."""
+"""Connect USB, network and recorded video sources to the camera manager."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+import math
 import re
 import tempfile
 import threading
@@ -30,8 +31,19 @@ def validate_source(camera_id: str, kind: str, source: str | int) -> None:
             _ = url.port
         except ValueError:
             raise ValueError("Geçerli bir RTSP veya HTTP yayın adresi girin.") from None
+    elif kind == "video":
+        if not isinstance(source, str) or not re.fullmatch(r"[0-9a-f]{32}\.(mp4|mov|avi|mkv)", source):
+            raise ValueError("Geçersiz video kaynağı.")
     else:
-        raise ValueError("Desteklenen kaynaklar USB ve ağ yayınıdır.")
+        raise ValueError("Desteklenen kaynaklar USB, ağ yayını ve videodur.")
+
+
+def readable_video(path: Path) -> bool:
+    capture = cv2.VideoCapture(str(path))
+    try:
+        return capture.isOpened() and capture.read()[0]
+    finally:
+        capture.release()
 
 
 class CameraSources:
@@ -43,6 +55,7 @@ class CameraSources:
         self.statuses: dict[str, str] = {}
         self.lock = threading.Lock()
         self.loop: asyncio.AbstractEventLoop | None = None
+        self.video_dir = path.parent / "videos"
         if path.exists():
             self.configs = json.loads(path.read_text(encoding="utf-8"))
             for camera_id, config in self.configs.items():
@@ -87,6 +100,8 @@ class CameraSources:
                 self._status(camera_id, "connecting", stop)
                 if config["kind"] == "usb":
                     capture = cv2.VideoCapture(config["source"])
+                elif config["kind"] == "video":
+                    capture = cv2.VideoCapture(str(self.video_dir / config["source"]))
                 else:
                     capture = cv2.VideoCapture(config["source"], cv2.CAP_FFMPEG, [
                         cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000,
@@ -95,10 +110,25 @@ class CameraSources:
                 if not capture.isOpened():
                     raise RuntimeError("capture unavailable")
                 next_frame = 0.0
+                video = config["kind"] == "video"
+                if video:
+                    fps = capture.get(cv2.CAP_PROP_FPS)
+                    fps = fps if math.isfinite(fps) and fps > 0 else 25.0
+                    deadline = time.monotonic()
+                    self.store.reset_tracking(camera_id)
                 while not stop.is_set():
                     ok, frame = capture.read()
                     if not ok:
+                        if video and capture.set(cv2.CAP_PROP_POS_FRAMES, 0):
+                            self.store.reset_tracking(camera_id)
+                            deadline = time.monotonic()
+                            next_frame = 0.0
+                            continue
                         break
+                    if video:
+                        if stop.wait(max(0, deadline - time.monotonic())):
+                            break
+                        deadline += 1 / fps
                     now = time.monotonic()
                     if now < next_frame:
                         continue
@@ -139,16 +169,20 @@ class CameraSources:
         self.store.ensure_camera(camera_id)
         self._connect(camera_id)
 
-    def remove(self, camera_id: str) -> None:
+    def remove(self, camera_id: str) -> tuple[threading.Thread, Path] | None:
         if camera_id not in self.configs:
             raise KeyError(camera_id)
+        config = self.configs[camera_id]
         configs = {key: value for key, value in self.configs.items() if key != camera_id}
         self._save(configs)
         self.configs = configs
-        stop, _ = self.connections.pop(camera_id)
+        stop, thread = self.connections.pop(camera_id)
         stop.set()
         with self.lock:
             self.statuses.pop(camera_id, None)
+        if config["kind"] == "video":
+            return thread, self.video_dir / config["source"]
+        return None
 
     def summaries(self) -> list[dict]:
         with self.lock:

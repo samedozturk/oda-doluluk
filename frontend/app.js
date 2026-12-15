@@ -136,7 +136,7 @@ async function refreshSources() {
     const list = $('source-list');
     list.replaceChildren();
     if (!rows.length) list.textContent = 'Henüz kamera yok.';
-    const labels = { connecting: 'Bağlanıyor', connected: 'Bağlı', reconnecting: 'Yeniden bağlanıyor', offline: 'Çevrimdışı', usb: 'USB', network: 'Ağ yayını', external: 'Harici kaynak' };
+    const labels = { connecting: 'Bağlanıyor', connected: 'Bağlı', reconnecting: 'Yeniden bağlanıyor', offline: 'Çevrimdışı', usb: 'USB', network: 'Ağ yayını', video: 'Video', external: 'Harici kaynak' };
     rows.forEach((source) => {
       const row = document.createElement('div'); row.className = 'source-row';
       const label = document.createElement('span');
@@ -159,20 +159,31 @@ async function refreshSources() {
   } catch (_) { $('source-list').textContent = 'Kamera bağlantıları alınamadı.'; sourceListKey = ''; }
 }
 $('source-kind').addEventListener('change', () => {
-  const usb = $('source-kind').value === 'usb';
-  const input = $('source-value'); input.type = usb ? 'number' : 'password'; input.value = usb ? '0' : '';
-  input.placeholder = usb ? '' : 'rtsp://... veya http://...';
-  $('source-label').textContent = usb ? 'USB kamera numarası' : 'Yayın adresi';
-  $('source-hint').textContent = usb ? 'Kamera numarası sunucunun çalıştığı bilgisayara aittir.' : 'Telefon veya IP kameranın sunucudan erişilebilen RTSP ya da HTTP yayın adresi.';
+  const kind = $('source-kind').value;
+  const input = $('source-value'); input.value = ''; input.type = kind === 'usb' ? 'number' : kind === 'video' ? 'file' : 'password';
+  if (kind === 'usb') input.value = '0';
+  input.accept = '.mp4,.mov,.avi,.mkv';
+  input.placeholder = kind === 'network' ? 'rtsp://... veya http://...' : '';
+  $('source-label').textContent = kind === 'usb' ? 'USB kamera numarası' : kind === 'video' ? 'Video dosyası' : 'Yayın adresi';
+  $('source-hint').textContent = kind === 'usb' ? 'Kamera numarası sunucunun çalıştığı bilgisayara aittir.' : kind === 'video' ? 'En fazla 500 MB. Video döngü halinde oynar ve sayım devam eder.' : 'Telefon veya IP kameranın sunucudan erişilebilen RTSP ya da HTTP yayın adresi.';
 });
 $('source-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const kind = $('source-kind').value;
-  const source = kind === 'usb' ? Number($('source-value').value) : $('source-value').value.trim();
   try {
-    const response = await fetch('/api/sources', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ camera_id: $('source-id').value.trim(), kind, source }) });
+    const cameraId = $('source-id').value.trim();
+    const input = $('source-value');
+    let response;
+    if (kind === 'video') {
+      const form = new FormData(); form.append('camera_id', cameraId); form.append('video', input.files[0]);
+      $('source-message').textContent = 'Video yükleniyor…';
+      response = await fetch('/api/sources/video', { method: 'POST', body: form });
+    } else {
+      const source = kind === 'usb' ? Number(input.value) : input.value.trim();
+      response = await fetch('/api/sources', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ camera_id: cameraId, kind, source }) });
+    }
     if (!response.ok) throw new Error(await response.text());
-    $('source-id').value = ''; $('source-value').value = kind === 'usb' ? '0' : '';
+    $('source-id').value = ''; input.value = kind === 'usb' ? '0' : '';
     $('source-message').textContent = 'Kamera kaydedildi, bağlantı deneniyor.';
     refreshSources(); refreshCameras();
   } catch (error) { $('source-message').textContent = error.message || 'Kamera eklenemedi.'; }

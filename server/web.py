@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 import tempfile
+import uuid
 from pathlib import Path
 
 from aiohttp import WSMsgType, web
@@ -13,7 +14,7 @@ from server.ai.occupancy_tracker import Line
 from server.config import DATA, MAX_BYTES, ROOT
 from server.database import OccupancyDatabase
 from server.camera_manager import CameraManager
-from server.camera_sources import CameraSources
+from server.camera_sources import CameraSources, readable_video, validate_source
 from server.video_test import VideoTestRunner
 
 
@@ -182,17 +183,69 @@ async def sources(request: web.Request) -> web.Response:
 async def add_source(request: web.Request) -> web.Response:
     try:
         data = await request.json()
+        if data["kind"] == "video":
+            raise ValueError("Video için dosya yükleyin.")
         request.app["sources"].add(data["camera_id"], data["kind"], data["source"])
     except (KeyError, TypeError, ValueError) as exc:
         raise web.HTTPBadRequest(text=str(exc)) from None
     return web.json_response({"status": "connecting"}, status=201)
 
 
+async def add_video_source(request: web.Request) -> web.Response:
+    sources = request.app["sources"]
+    sources.video_dir.mkdir(parents=True, exist_ok=True)
+    temporary = final = None
+    camera_id = None
+    added = False
+    try:
+        reader = await request.multipart()
+        async for field in reader:
+            if field.name == "camera_id":
+                value = await field.read_chunk(1024)
+                if not field.at_eof():
+                    raise ValueError("Kamera kimliği çok uzun.")
+                camera_id = value.decode("utf-8")
+            elif field.name == "video" and field.filename:
+                suffix = Path(field.filename).suffix.lower()
+                if temporary or suffix not in {".mp4", ".mov", ".avi", ".mkv"}:
+                    raise ValueError("MP4, MOV, AVI veya MKV dosyası seçin.")
+                final = sources.video_dir / f"{uuid.uuid4().hex}{suffix}"
+                with tempfile.NamedTemporaryFile(dir=sources.video_dir, suffix=suffix, delete=False) as file:
+                    temporary = Path(file.name)
+                    size = 0
+                    while chunk := await field.read_chunk():
+                        size += len(chunk)
+                        if size > 500 * 1024 * 1024:
+                            raise ValueError("Video 500 MB sınırını aşıyor.")
+                        file.write(chunk)
+        if not camera_id or not temporary or not final:
+            raise ValueError("Kamera kimliği ve video gerekli.")
+        validate_source(camera_id, "video", final.name)
+        if not await asyncio.to_thread(readable_video, temporary):
+            raise ValueError("Video açılamadı.")
+        temporary.replace(final)
+        sources.add(camera_id, "video", final.name)
+        added = True
+    except (TypeError, ValueError, UnicodeError) as exc:
+        raise web.HTTPBadRequest(text=str(exc)) from None
+    finally:
+        if temporary:
+            temporary.unlink(missing_ok=True)
+        if final and not added:
+            final.unlink(missing_ok=True)
+    return web.json_response({"status": "connecting"}, status=201)
+
+
 async def remove_source(request: web.Request) -> web.Response:
     try:
-        request.app["sources"].remove(request.match_info["camera_id"])
+        removed = request.app["sources"].remove(request.match_info["camera_id"])
     except KeyError:
         raise web.HTTPNotFound(text="Kaynak bulunamadı.") from None
+    if removed:
+        thread, path = removed
+        await asyncio.to_thread(thread.join, 6)
+        if not thread.is_alive():
+            path.unlink(missing_ok=True)
     return web.json_response({"status": "removed"})
 
 
@@ -382,6 +435,7 @@ def create_app(store: CameraManager, database: OccupancyDatabase, video_tests: V
     app.router.add_get("/api/cameras", cameras)
     app.router.add_get("/api/sources", sources)
     app.router.add_post("/api/sources", add_source)
+    app.router.add_post("/api/sources/video", add_video_source)
     app.router.add_delete("/api/sources/{camera_id}", remove_source)
     app.router.add_get("/api/occupancy", occupancy)
     app.router.add_get("/api/stats", stats)

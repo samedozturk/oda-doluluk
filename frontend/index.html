@@ -28,7 +28,7 @@
         <form id="source-form" class="panel form-panel">
           <h2>Kamera ekle</h2>
           <label for="source-id">Kamera kimliği</label><input id="source-id" required maxlength="64" pattern="[A-Za-z0-9_-]+" placeholder="ana-giris">
-          <label for="source-kind">Kaynak türü</label><select id="source-kind"><option value="usb">USB kamera</option><option value="network">IP / telefon yayını</option></select>
+          <label for="source-kind">Kaynak türü</label><select id="source-kind"><option value="usb">USB kamera</option><option value="network">IP / telefon yayını</option><option value="video">Video dosyası</option></select>
           <label for="source-value" id="source-label">USB kamera numarası</label><input id="source-value" type="number" min="0" max="32" value="0" required>
           <p id="source-hint" class="muted">Kamera numarası sunucunun çalıştığı bilgisayara aittir.</p>
           <button class="primary" type="submit">Kamerayı bağla</button><p id="source-message" class="form-message" aria-live="polite"></p>

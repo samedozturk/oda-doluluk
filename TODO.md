@@ -3,9 +3,9 @@
 ## Çok kameralı kurulum
 
 - [x] Kamera başına takip ve çizgi sayacı, alan genelinde doluluk toplamı
-- [ ] Panelden kamera kaynağı ekleme, kaldırma ve bağlantı durumunu gösterme
+- [x] Panelden kamera kaynağı ekleme, kaldırma ve bağlantı durumunu gösterme
   - [x] USB ve RTSP/HTTP (telefon yayını dahil) kaynaklarını panelden bağlama
-  - [ ] Video dosyasını panelden kaynak olarak yükleme ve oynatma
+  - [x] Video dosyasını panelden kaynak olarak yükleme ve oynatma
 - [x] Kamera seçip her kamera için çizgi ve giriş yönü ayarlama
 - [ ] İki gerçek kaynakta 10 giriş ve 10 çıkış ile sayımı doğrulama
 - [ ] Bağlantı kesilmesi ve yeniden bağlanmayı doğrulama

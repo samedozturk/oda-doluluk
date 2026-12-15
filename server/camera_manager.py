@@ -28,6 +28,7 @@ class CameraState:
     counter: LineCrossingCounter
     tracker: BYTETracker
     sequence: int = 0
+    generation: int = 0
     latest_raw: tuple[int, bytes] | None = None
     latest_result: dict | None = None
     last_received_at: datetime | None = None
@@ -160,12 +161,15 @@ class CameraManager:
                 camera_id = next(iter(self.pending))
                 frame_id, image = self.pending.pop(camera_id)
                 camera = self.cameras[camera_id]
+                tracker, generation = camera.tracker, camera.generation
 
             started = time.perf_counter()
             try:
-                annotated, detection, tracks = self.detector.process(image, tracker=camera.tracker)
+                annotated, detection, tracks = self.detector.process(image, tracker=tracker)
                 event_time = datetime.now(timezone.utc)
                 with self.condition:
+                    if generation != camera.generation:
+                        continue
                     events = camera.counter.update(tracks)
                     global_events = []
                     for event in events:
@@ -287,6 +291,15 @@ class CameraManager:
         with self.condition:
             camera = self.cameras.get(camera_id)
             return camera.latest_result if camera else None
+
+    def reset_tracking(self, camera_id: str) -> None:
+        with self.condition:
+            camera = self._ensure_camera(camera_id)
+            camera.tracker = create_tracker()
+            camera.generation += 1
+            camera.counter.previous_sides.clear()
+            camera.counter.pending_sides.clear()
+            self.pending.pop(camera_id, None)
 
     def configure_line(self, camera_id: str, line: Line, inside_side: int) -> None:
         with self.condition:

@@ -15,6 +15,8 @@ Panel varsayılan olarak `http://localhost:8080` adresinde açılır. Yerel ağd
 
 **Kameralar** sekmesinden sunucuya takılı USB kamerayı veya erişilebilir bir RTSP/HTTP yayınını ekleyin. Telefon için RTSP ya da HTTP üzerinden MJPEG yayınlayabilen bir uygulama gerekir. Bağlantı kurulunca üstteki kamera seçicisinden görüntüyü seçip **Çizgi Ayarı** bölümünde geçiş çizgisini çizin.
 
+**Video dosyası** kaynağı ile MP4, MOV, AVI veya MKV kayıtlarını (en fazla 500 MB) ayrı kamera olarak yükleyebilirsiniz. Video kendi FPS hızında döngü halinde oynar. Her döngüde takip yenilenir, giriş ve çıkış toplamları birikmeye devam eder. Video bağlantısını kaldırınca yüklenen dosya da silinir.
+
 Kaynaklar `data/runtime/camera_sources.json` içinde yerel olarak saklanır ve sunucu açıldığında yeniden bağlanır. Yayın adresi parola içerebilir. Dosya yalnızca sahibi tarafından okunabilecek şekilde oluşturulur. Panelde henüz giriş koruması yoktur, sunucuyu yalnızca güvenilen ağda açın.
 
 ## Yapı
