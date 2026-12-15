@@ -11,6 +11,7 @@
     <div class="brand">ODA DOLULUK</div>
     <nav>
       <button class="nav-button active" data-view="dashboard">Genel Bakış</button>
+      <button class="nav-button" data-view="camera-sources">Kameralar</button>
       <button class="nav-button" data-view="statistics">İstatistikler</button>
       <button class="nav-button" data-view="settings">Çizgi Ayarı</button>
       <button class="nav-button" data-view="video-test">Video Testi</button>
@@ -20,6 +21,20 @@
   </header>
 
   <main>
+    <section id="camera-sources" class="view">
+      <div class="page-heading"><div><p class="eyebrow">KAYNAK YÖNETİMİ</p><h1>Kameralar</h1></div></div>
+      <div class="settings-grid">
+        <div class="panel"><div class="panel-heading"><h2>Kamera bağlantıları</h2></div><div id="source-list" aria-live="polite">Yükleniyor…</div></div>
+        <form id="source-form" class="panel form-panel">
+          <h2>Kamera ekle</h2>
+          <label for="source-id">Kamera kimliği</label><input id="source-id" required maxlength="64" pattern="[A-Za-z0-9_-]+" placeholder="ana-giris">
+          <label for="source-kind">Kaynak türü</label><select id="source-kind"><option value="usb">USB kamera</option><option value="network">IP / telefon yayını</option></select>
+          <label for="source-value" id="source-label">USB kamera numarası</label><input id="source-value" type="number" min="0" max="32" value="0" required>
+          <p id="source-hint" class="muted">Kamera numarası sunucunun çalıştığı bilgisayara aittir.</p>
+          <button class="primary" type="submit">Kamerayı bağla</button><p id="source-message" class="form-message" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
     <section id="dashboard" class="view active-view">
       <div class="page-heading"><div><p class="eyebrow">CANLI DURUM</p><h1>Oda kontrol paneli</h1></div><span id="updated">—</span></div>
       <div class="dashboard-metrics"><div class="occupancy-card panel"><p class="eyebrow">ODADAKİ KİŞİ</p><strong id="occupancy">—</strong><span>anlık doluluk</span><div class="dashboard-actions"><button id="reset-count" class="secondary">Doluluğu sıfırla</button><button id="reset-logs" class="secondary">Logları temizle</button></div><p id="dashboard-message" class="form-message"></p></div><div class="panel summary-panel"><div><span>Toplam giriş</span><strong id="entries">—</strong></div><div><span>Toplam çıkış</span><strong id="exits">—</strong></div><div><span>Son hareket</span><strong id="last-event">—</strong></div></div></div>

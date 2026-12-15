@@ -13,6 +13,7 @@ from server.ai.occupancy_tracker import Line
 from server.config import DATA, MAX_BYTES, ROOT
 from server.database import OccupancyDatabase
 from server.camera_manager import CameraManager
+from server.camera_sources import CameraSources
 from server.video_test import VideoTestRunner
 
 
@@ -172,6 +173,35 @@ async def occupancy(request: web.Request) -> web.Response:
 
 async def cameras(request: web.Request) -> web.Response:
     return web.json_response(request.app["store"].camera_summaries())
+
+
+async def sources(request: web.Request) -> web.Response:
+    return web.json_response(request.app["sources"].summaries())
+
+
+async def add_source(request: web.Request) -> web.Response:
+    try:
+        data = await request.json()
+        request.app["sources"].add(data["camera_id"], data["kind"], data["source"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise web.HTTPBadRequest(text=str(exc)) from None
+    return web.json_response({"status": "connecting"}, status=201)
+
+
+async def remove_source(request: web.Request) -> web.Response:
+    try:
+        request.app["sources"].remove(request.match_info["camera_id"])
+    except KeyError:
+        raise web.HTTPNotFound(text="Kaynak bulunamadı.") from None
+    return web.json_response({"status": "removed"})
+
+
+async def start_sources(app: web.Application) -> None:
+    app["sources"].start()
+
+
+async def close_sources(app: web.Application) -> None:
+    await app["sources"].close()
 
 
 async def stats(request: web.Request) -> web.Response:
@@ -334,6 +364,9 @@ def create_app(store: CameraManager, database: OccupancyDatabase, video_tests: V
     app["store"] = store
     app["database"] = database
     app["video_tests"] = video_tests
+    app["sources"] = CameraSources(store, DATA / "runtime" / "camera_sources.json")
+    app.on_startup.append(start_sources)
+    app.on_cleanup.append(close_sources)
     app.router.add_get("/", index)
     app.router.add_get("/health", health)
     app.router.add_post("/api/video-tests", upload_video_test)
@@ -347,6 +380,9 @@ def create_app(store: CameraManager, database: OccupancyDatabase, video_tests: V
     app.router.add_get("/api/video-tests/{run_id}/video", video_test_output)
     app.router.add_get("/api/frames/latest", latest)
     app.router.add_get("/api/cameras", cameras)
+    app.router.add_get("/api/sources", sources)
+    app.router.add_post("/api/sources", add_source)
+    app.router.add_delete("/api/sources/{camera_id}", remove_source)
     app.router.add_get("/api/occupancy", occupancy)
     app.router.add_get("/api/stats", stats)
     app.router.add_get("/api/events", events)

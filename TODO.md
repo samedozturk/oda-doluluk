@@ -1,24 +1,31 @@
 # TODO
 
-## Sıradaki işler
+## Çok kameralı kurulum
 
-- [x] Sayım doğruluğunun ilk adımı: alt-orta takip noktası, tolerans alanı ve ardışık kare doğrulaması
-- [ ] ESP32 Wi-Fi/WebSocket yeniden bağlanma senaryosunu doğrula ve güçlendir
-- [ ] Panelde kamera bağlantı durumunu göster
-- [x] `data/` klasörü için sınırlı saklama ve otomatik temizlik uygula
-- [x] Frontend'e video yükleyip AI ile test etme alanı ekle
-- [ ] PostgreSQL kalıcılığını uçtan uca doğrula
-- [ ] Panel girişi ekle
+- [x] Kamera başına takip ve çizgi sayacı, alan genelinde doluluk toplamı
+- [ ] Panelden kamera kaynağı ekleme, kaldırma ve bağlantı durumunu gösterme
+  - [x] USB ve RTSP/HTTP (telefon yayını dahil) kaynaklarını panelden bağlama
+  - [ ] Video dosyasını panelden kaynak olarak yükleme ve oynatma
+- [x] Kamera seçip her kamera için çizgi ve giriş yönü ayarlama
+- [ ] İki gerçek kaynakta 10 giriş ve 10 çıkış ile sayımı doğrulama
+- [ ] Bağlantı kesilmesi ve yeniden bağlanmayı doğrulama
+- [ ] 5 ve 10 kamerada gecikme, atlanan kare ve sayım doğruluğunu ölçme
+- [ ] Ölçüme göre kuyruk ve işlem kapasitesini iyileştirme
 
-## Daha sonra
+## Diğer işler
 
-- [ ] Çoklu kamera
-- [ ] Çoklu sınıf
-- [ ] Render dağıtımı
+- [x] Alt orta takip noktası, tolerans ve ardışık kare doğrulaması
+- [x] `data/` için sınırlı saklama ve otomatik temizlik
+- [x] Panelden video yükleyip AI ile test etme
+- [ ] ESP32 Wi-Fi/WebSocket yeniden bağlanmasını doğrulama
+- [ ] PostgreSQL kalıcılığını uçtan uca doğrulama
+- [ ] Panel girişi ekleme
+- [ ] Çoklu sınıf desteğini değerlendirme
+- [ ] Render dağıtımını değerlendirme
+- [ ] İleride yüz tanıma ihtiyacını ve mahremiyet koşullarını değerlendirme
 
 ## Kararlar
 
-- Şimdilik tek kamera kullanılacak.
-- Geçiş çizgisi kullanıcı tarafından frontend üzerinde çizilecek.
-- Çizgi geçişi kişi kutusunun alt-orta noktasıyla değerlendirilecek.
-- Render ve çoklu kamera şimdilik kapsam dışı.
+- Her kamera kendi çizgisini ve takip durumunu kullanır.
+- Çizgi ve içerinin hangi taraf olduğu panelden ayarlanır.
+- Geçişler kişi kutusunun alt orta noktasıyla değerlendirilir.

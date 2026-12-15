@@ -6,6 +6,7 @@ document.querySelectorAll('.nav-button').forEach((button) => button.addEventList
   document.querySelectorAll('.view').forEach((view) => view.classList.remove('active-view'));
   button.classList.add('active');
   $(button.dataset.view).classList.add('active-view');
+  if (button.dataset.view === 'camera-sources') refreshSources();
 }));
 
 function showFrame(image, target) {
@@ -116,6 +117,68 @@ async function refreshCameras() {
     select.value = current;
   } catch (_) {}
 }
+
+let sourceListKey = '';
+async function refreshSources() {
+  try {
+    const [sourceResponse, cameraResponse] = await Promise.all([fetch('/api/sources'), fetch('/api/cameras')]);
+    if (!sourceResponse.ok || !cameraResponse.ok) throw new Error();
+    const sources = await sourceResponse.json();
+    const cameras = await cameraResponse.json();
+    const rows = [
+      ...sources.map((source) => ({ ...source, managed: true })),
+      ...cameras.filter((camera) => !sources.some((source) => source.camera_id === camera.camera_id))
+        .map((camera) => ({ camera_id: camera.camera_id, kind: 'external', status: camera.online ? 'connected' : 'offline' })),
+    ];
+    const key = JSON.stringify(rows);
+    if (key === sourceListKey) return;
+    sourceListKey = key;
+    const list = $('source-list');
+    list.replaceChildren();
+    if (!rows.length) list.textContent = 'Henüz kamera yok.';
+    const labels = { connecting: 'Bağlanıyor', connected: 'Bağlı', reconnecting: 'Yeniden bağlanıyor', offline: 'Çevrimdışı', usb: 'USB', network: 'Ağ yayını', external: 'Harici kaynak' };
+    rows.forEach((source) => {
+      const row = document.createElement('div'); row.className = 'source-row';
+      const label = document.createElement('span');
+      label.textContent = `${source.camera_id} · ${labels[source.kind]} · ${labels[source.status]}`;
+      row.append(label);
+      if (source.managed) {
+        const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'secondary'; remove.textContent = 'Bağlantıyı kaldır';
+        remove.addEventListener('click', async () => {
+          if (!window.confirm(`${source.camera_id} bağlantısı kaldırılsın mı?`)) return;
+          try {
+            const response = await fetch(`/api/sources/${encodeURIComponent(source.camera_id)}`, { method: 'DELETE' });
+            if (!response.ok) throw new Error();
+            $('source-message').textContent = 'Bağlantı kaldırıldı.'; refreshSources();
+          } catch (_) { $('source-message').textContent = 'Bağlantı kaldırılamadı.'; }
+        });
+        row.append(remove);
+      }
+      list.append(row);
+    });
+  } catch (_) { $('source-list').textContent = 'Kamera bağlantıları alınamadı.'; sourceListKey = ''; }
+}
+$('source-kind').addEventListener('change', () => {
+  const usb = $('source-kind').value === 'usb';
+  const input = $('source-value'); input.type = usb ? 'number' : 'password'; input.value = usb ? '0' : '';
+  input.placeholder = usb ? '' : 'rtsp://... veya http://...';
+  $('source-label').textContent = usb ? 'USB kamera numarası' : 'Yayın adresi';
+  $('source-hint').textContent = usb ? 'Kamera numarası sunucunun çalıştığı bilgisayara aittir.' : 'Telefon veya IP kameranın sunucudan erişilebilen RTSP ya da HTTP yayın adresi.';
+});
+$('source-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const kind = $('source-kind').value;
+  const source = kind === 'usb' ? Number($('source-value').value) : $('source-value').value.trim();
+  try {
+    const response = await fetch('/api/sources', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ camera_id: $('source-id').value.trim(), kind, source }) });
+    if (!response.ok) throw new Error(await response.text());
+    $('source-id').value = ''; $('source-value').value = kind === 'usb' ? '0' : '';
+    $('source-message').textContent = 'Kamera kaydedildi, bağlantı deneniyor.';
+    refreshSources(); refreshCameras();
+  } catch (error) { $('source-message').textContent = error.message || 'Kamera eklenemedi.'; }
+});
+setInterval(() => { if ($('camera-sources').classList.contains('active-view')) refreshSources(); }, 3000);
+
 $('camera-select').addEventListener('change', () => {
   state.cameraId = $('camera-select').value;
   state.line = null;
