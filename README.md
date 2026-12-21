@@ -1,6 +1,36 @@
 # Oda Doluluk
 
-Kamera görüntülerinden kişi geçişi ve alan doluluğu takibi için yerel prototip.
+Birden fazla kapıdan giren ve çıkan kişileri sayarak odada kaç kişi olduğunu tek panelde izleyin. Her kamera için ayrı bir geçiş çizgisi ve oda yönü seçilir. YOLO26n kişileri algılar, ByteTrack hareketlerini takip eder. Çizginin diğer tarafında iki kareyle doğrulanan geçişler ortak oda sayacını günceller.
+
+![Genel Bakış ekranında kişi tespitleri, geçiş çizgisi, oda mevcudu ve son hareketler](docs/ekranlar/genel-bakis.png)
+
+*Görüntüler test videolarından, tespit kutuları projenin kendi modelinden alınmıştır. Kamera adları, sayaçlar, olay kayıtları ve istatistikler örnek veridir.*
+
+## İlk sayım
+
+1. [Uygulamayı çalıştırın](#çalıştırma) ve [kontrol panelini](http://localhost:8080) açın.
+2. **Kameralar** bölümünde bir kamera bağlayın. Kamerasız denemek için **Video dosyası** seçip bir kayıt yükleyin.
+3. Üst menüden kaynağı seçin. **Çizgi Ayarı** ekranında kapı eşiğinin iki ucuna tıklayın. Odanın hangi tarafta olduğunu seçip **Çizgiyi kaydet** düğmesine basın.
+4. **Genel Bakış** ekranında bir giriş ve bir çıkışı kontrol edin. Yönler ters görünüyorsa **Oda hangi tarafta?** seçimini değiştirip kaydedin.
+
+Görüntüdeki kişi sayısı o karede algılanan kişileri gösterir. Oda mevcudu ise tüm kapılardaki geçişlerden hesaplanır. Aynı kapıyı iki kamerayla saymak mükerrer kayıtlara yol açabilir.
+
+## Panelden görüntüler
+
+**Çoklu Kamera** açık kameraları otomatik yerleştirir. Bir görüntüye tıklayarak kamerayı açabilir veya doğrudan çizgi ayarına geçebilirsiniz.
+
+![İki kamera akışının yan yana gösterildiği Çoklu Kamera ekranı](docs/ekranlar/coklu-kamera.png)
+
+**İstatistikler** ekranında son 24 saati veya son 30 günü inceleyin. Grafikte bir sütun seçerek o aralığın ortalama ve en yüksek doluluğunu, giriş ve çıkış sayılarını görün. Alan kapasitesini girerseniz ortalama kullanım yüzdesi de gösterilir.
+
+![Saatlik doluluk grafiği ve seçilen saatin kapasite kullanımı](docs/ekranlar/istatistikler.png)
+
+<details>
+<summary>Kameraya özel çizgi ve yön ayarını göster</summary>
+
+![Çizgi Ayarı ekranında geçiş çizgisi, yön oku ve oda tarafı seçimi](docs/ekranlar/cizgi-ayari.png)
+
+</details>
 
 ## Çalıştırma
 
